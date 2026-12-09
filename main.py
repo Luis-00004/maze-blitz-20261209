@@ -8,7 +8,10 @@ How it runs, per maze:
   1. Parse (C-speed: bytes.split() tokens + bytes.translate per row) into a
      flat wall-padded grid: bytearray, 1 = open, 0 = wall, 2 = exit.
   2. Near-open grids (walls < 5% of cells) skip the pruning machinery
-     outright — they have essentially no leaves.
+     outright — they have essentially no leaves. Dense grids (walls
+     >= 28%) skip it too: measured wall-clock neutral at 20-40% walls,
+     a loss above ~42% and on unreachable pockets (~30% walls, where
+     BFS visits one cell and the round is pure overhead).
   3. One leaf-stripping round on the whole-grid int (bit 8*i = cell i open;
      the wall padding absorbs row-boundary wraps, so no masks are needed):
          leaf = open & (up^down^left^right)
@@ -24,9 +27,10 @@ most prunable cells (73% of them on random-wall mazes, 86% on p1-practice);
 later rounds remove too few cells to repay their cost, so only round 1 runs.
 Honest limits (measured): pruning cuts BFS visits by ~8.5% on random-wall
 mazes and ~3.8% on braided mazes, ~0% on open grids and serpentine corridors
-(no leaves there), and it is pure overhead on dense near-percolation mazes
-(where the reachable region is tiny anyway). The leaf mask was verified
-bit-exact against brute-force degrees.
+(no leaves there). The dense guard (walls >= 28%) keeps it off the mazes
+where it loses: dense near-percolation and unreachable pockets now tie flat
+BFS instead of losing ~35-45% to it, and no other family regressed beyond
+run noise. The leaf mask was verified bit-exact against brute-force degrees.
 
 I/O (per kit spec): main.py at repo root. For each test it reads the batch
 from /input/<id>.in (the only file in /input) and writes answers to
@@ -43,6 +47,7 @@ import sys, os
 _T_OPEN = bytes(1 if c in b".SE" else 0 for c in range(256))
 
 WALL_GUARD = 0.05       # skip pruning machinery below this wall fraction
+DENSE_GUARD = 0.28      # skip pruning machinery at/above this wall fraction (measured; see docstring)
 
 
 def _bfs(grid, W, s, e):
@@ -128,6 +133,14 @@ def solve_data(data):
         # measured: near-open grids have essentially no leaves, so the pruning round costs more than it saves.
         if n_open > R * C * (1 - WALL_GUARD):
             # near-open grid: essentially no leaves; plain BFS directly.
+            grid[e] = 2
+            out.append(str(_bfs(grid, W, s, e)))
+            continue
+        # measured: pruning is wall-clock neutral at wall fractions 0.20-0.40
+        # but pure overhead above ~0.42 and on unreachable pockets (~0.30
+        # walls, where BFS visits one cell); dense grids skip the round too.
+        # Skipping never changes distances (pruning only deletes dead ends).
+        if n_open <= R * C * (1 - DENSE_GUARD):
             grid[e] = 2
             out.append(str(_bfs(grid, W, s, e)))
             continue
