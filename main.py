@@ -96,6 +96,7 @@ def _leaf_mask(o, W):
     c = o << 8
     d = o >> 8
     s = a ^ b ^ c ^ d
+    # pairwise AND is set exactly when 2+ neighbours are open, so o & s & ~p keeps exactly-one-neighbour cells.
     p = (a & b) | (a & c) | (a & d) | (b & c) | (b & d) | (c & d)
     return o & s & ~p
 
@@ -124,6 +125,7 @@ def solve_data(data):
             ei = row.find(b"E")
             if ei >= 0:
                 e = base + ei
+        # measured: near-open grids have essentially no leaves, so the pruning round costs more than it saves.
         if n_open > R * C * (1 - WALL_GUARD):
             # near-open grid: essentially no leaves; plain BFS directly.
             grid[e] = 2
